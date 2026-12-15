@@ -23,6 +23,14 @@
       "desc_en": "Old city district: multi-storey houses, courtyards, underpass and shops.",
       "desc_ru": "Старая застройка: многоэтажные дома, дворы, подземный переход и магазины.",
       "scene": "res://scenes/maps/map_olddistrict.tscn"
+    },
+    {
+      "id": "factory_street",
+      "name_en": "FACTORY STREET",
+      "name_ru": "ЗАВОДСКАЯ УЛИЦА",
+      "desc_en": "A detailed 3D street environment with buildings, cars and back alleys.",
+      "desc_ru": "Детализированная 3D-улица: здания, машины и дворы.",
+      "scene": "res://scenes/maps/map_street.tscn"
     }
   ]
 }

@@ -15,7 +15,9 @@ var alive := true
 var frozen := false
 var carrying := false
 var stats := {"tags": 0, "deaths": 0, "captures": 0, "deliveries": 0, "score": 0}
-var model: HumanoidModel
+var model: HumanoidModelGlb
+var weapon_index := 0
+var weapon: Dictionary = WeaponDefs.get_def(0)
 
 var _tag_cd := 0.0
 var _foot_accum := 0.0
@@ -91,19 +93,36 @@ func can_fire() -> bool:
 	return alive and not frozen and _tag_cd <= 0.0
 
 
-## Raycast "tag" shot. Returns true when an enemy was eliminated.
-func fire_tag(from_pos: Vector3, dir: Vector3) -> bool:
+## Switches the carried weapon: updates combat params and the world model.
+func set_weapon(index: int) -> void:
+	weapon_index = wrapi(index, 0, WeaponDefs.count())
+	weapon = WeaponDefs.get_def(weapon_index)
+	if model != null:
+		model.attach_weapon_id(str(weapon.get("id", "rifle")))
+
+
+## Raycast shot with the current weapon. `spread` bends the ray (hip fire,
+## bot aim error). Returns true when an enemy was eliminated.
+func fire_tag(from_pos: Vector3, dir: Vector3, spread := 0.0) -> bool:
 	if not can_fire():
 		return false
-	_tag_cd = TAG_COOLDOWN
+	_tag_cd = maxf(float(weapon.get("cooldown", TAG_COOLDOWN)), 0.05)
 	GameAudio.play_sfx("shot", self)
+	var aim_dir := dir.normalized()
+	if spread > 0.0:
+		aim_dir += Vector3(
+			randf_range(-spread, spread),
+			randf_range(-spread, spread),
+			randf_range(-spread, spread))
+		aim_dir = aim_dir.normalized()
+	var reach := float(weapon.get("range", TAG_RANGE))
 	var space := get_world_3d().direct_space_state
-	var query := PhysicsRayQueryParameters3D.create(from_pos, from_pos + dir * TAG_RANGE, 1 | 2, [get_rid()])
+	var query := PhysicsRayQueryParameters3D.create(from_pos, from_pos + aim_dir * reach, 1 | 2, [get_rid()])
 	var hit := space.intersect_ray(query)
-	var end_pos := from_pos + dir * TAG_RANGE
+	var end_pos := from_pos + aim_dir * reach
 	if hit:
 		end_pos = hit["position"]
-	_spawn_tracer(from_pos + dir * 0.6 + Vector3(0, -0.06, 0), end_pos)
+	_spawn_tracer(from_pos + aim_dir * 0.6 + Vector3(0, -0.06, 0), end_pos)
 	if hit and hit["collider"] is AgentBase:
 		var target := hit["collider"] as AgentBase
 		if target.team_id != team_id and target.alive:

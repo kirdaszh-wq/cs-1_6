@@ -68,6 +68,11 @@ func _register_actions() -> void:
 	for action in DEFAULT_ACTIONS:
 		_ensure_action(action, DEFAULT_ACTIONS[action])
 	_ensure_mouse_action("fire", MOUSE_BUTTON_LEFT)
+	_ensure_mouse_action("aim", MOUSE_BUTTON_RIGHT)
+	_ensure_wheel_action("weapon_next", MOUSE_BUTTON_WHEEL_UP)
+	_ensure_wheel_action("weapon_prev", MOUSE_BUTTON_WHEEL_DOWN)
+	for slot in 6:
+		_ensure_action("weapon_%d" % (slot + 1), [KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6][slot])
 
 
 func _ensure_action(action: String, default_key: Key) -> void:
@@ -92,6 +97,10 @@ func _ensure_mouse_action(action: String, button: MouseButton) -> void:
 		var ev := InputEventMouseButton.new()
 		ev.button_index = button
 		InputMap.action_add_event(action, ev)
+
+
+func _ensure_wheel_action(action: String, button: MouseButton) -> void:
+	_ensure_mouse_action(action, button)
 
 
 func load_settings() -> void:

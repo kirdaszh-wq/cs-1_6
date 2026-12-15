@@ -5,7 +5,7 @@ const ACCENT := UITheme.ACCENT
 
 var content: Control
 var _overlay: Control = null
-var _preview_model: HumanoidModel
+var _preview_model: HumanoidModelGlb
 var _preview_viewport: SubViewport
 
 
@@ -75,7 +75,7 @@ func _build_preview() -> void:
 	floor_mesh.material_override = MaterialsLib.get_mat("concrete", 1.0)
 	_preview_viewport.add_child(floor_mesh)
 
-	_preview_model = HumanoidModel.new(randi() % 2)
+	_preview_model = HumanoidModelGlb.new(randi() % 2)
 	_preview_viewport.add_child(_preview_model)
 
 	var cam := Camera3D.new()

@@ -24,6 +24,15 @@ var _hold_pos := Vector3.ZERO
 var _stuck_timer := 0.0
 var _last_pos := Vector3.ZERO
 var _patrol_i := 0
+var _aim_pitch := 0.0
+
+## Weapons bots may pick per difficulty: light guns for easy bots,
+## full-auto rifles and machine guns for hard ones.
+const WEAPON_POOL := {
+	"easy": ["pistol", "shotgun", "knife"],
+	"normal": ["smg", "rifle", "shotgun"],
+	"hard": ["rifle", "mg", "smg"],
+}
 
 
 func _ready() -> void:
@@ -36,8 +45,10 @@ func _ready() -> void:
 	shape.shape = capsule
 	shape.position = Vector3(0, 0.9, 0)
 	add_child(shape)
-	model = HumanoidModel.new(team_id)
+	model = HumanoidModelGlb.new(team_id)
 	add_child(model)
+	var pool: Array = WEAPON_POOL.get(difficulty, WEAPON_POOL["normal"])
+	set_weapon(_weapon_index_of(str(pool[randi() % pool.size()])))
 	_nav = NavigationAgent3D.new()
 	_nav.radius = 0.45
 	_nav.height = 1.9
@@ -48,6 +59,13 @@ func _ready() -> void:
 
 func profile() -> Dictionary:
 	return PROFILE.get(difficulty, PROFILE["normal"])
+
+
+func _weapon_index_of(id: String) -> int:
+	for i in WeaponDefs.count():
+		if str(WeaponDefs.get_def(i).get("id")) == id:
+			return i
+	return 0
 
 
 # ------------------------------------------------------------------- process
@@ -70,7 +88,10 @@ func _physics_process(delta: float) -> void:
 		_engage(delta)
 	else:
 		_target = null
+		_aim_pitch = lerpf(_aim_pitch, 0.0, 6.0 * delta)
 		_travel(delta)
+	if model != null:
+		model.set_aim_pitch(_aim_pitch)
 
 	var hspeed := Vector2(velocity.x, velocity.z).length()
 	_update_footsteps(delta, hspeed)
@@ -238,6 +259,7 @@ func _engage(delta: float) -> void:
 	var look_dir := (target_pos - eye).normalized()
 	var target_yaw := atan2(-look_dir.x, -look_dir.z)
 	rotation.y = lerp_angle(rotation.y, target_yaw, 8.0 * delta)
+	_aim_pitch = lerpf(_aim_pitch, atan2(look_dir.y, Vector2(look_dir.x, look_dir.z).length()), 8.0 * delta)
 
 	if not _has_line_of_sight(eye, target_pos):
 		_target = null
@@ -255,10 +277,9 @@ func _engage(delta: float) -> void:
 	_apply_gravity_and_slide(delta)
 
 	if _aim_timer >= float(profile()["aim_time"]) and can_fire():
-		var spread := float(profile()["spread"])
+		var spread := float(profile()["spread"]) + float(weapon.get("spread", 0.02)) * 0.5
 		var dir := (target_pos - eye).normalized()
-		dir += Vector3(randf_range(-spread, spread), randf_range(-spread, spread) * 0.6, randf_range(-spread, spread))
-		_update_flash(eye, dir.normalized())
-		var hit := fire_tag(eye, dir.normalized())
+		_update_flash(eye, dir)
+		var hit := fire_tag(eye, dir, spread)
 		if hit:
 			_aim_timer = float(profile()["aim_time"]) * 0.5

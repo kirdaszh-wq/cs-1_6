@@ -12,6 +12,7 @@ var _health_bar: ProgressBar
 var _health_label: Label
 var _team_status: Label
 var _task_label: Label
+var _weapon_label: Label
 var _interact_label: Label
 var _capture_panel: VBoxContainer
 var _capture_title: Label
@@ -48,6 +49,9 @@ func _connect() -> void:
 		player.health_changed.connect(func(hp: int): _health_bar.value = hp)
 		player.hitmarker.connect(func(): _hit_time = 0.22)
 		player.interact_hint_changed.connect(func(t: String): _interact_label.text = t)
+		if "weapon_changed" in player:
+			player.weapon_changed.connect(_on_weapon_changed)
+			_weapon_label.text = "%s  |  %s" % [player.weapon.get("name", ""), player.get_fire_mode()]
 
 
 # -------------------------------------------------------------------- build
@@ -115,6 +119,8 @@ func _build_bottom() -> void:
 	lv.add_child(_health_bar)
 	_team_status = UITheme.make_label("", 16, UITheme.DIM)
 	lv.add_child(_team_status)
+	_weapon_label = UITheme.make_label("", 18, UITheme.ACCENT)
+	lv.add_child(_weapon_label)
 
 	var center := VBoxContainer.new()
 	center.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
@@ -252,6 +258,12 @@ func _draw_hitmarker() -> void:
 
 
 # -------------------------------------------------------------------- events
+
+func _on_weapon_changed(weapon_name: String, fire_mode: String) -> void:
+	if _weapon_label == null:
+		return
+	_weapon_label.text = "%s  |  %s" % [weapon_name, fire_mode]
+
 
 func _post_event(text: String) -> void:
 	if text == "":

@@ -11,7 +11,7 @@ func _ready() -> void:
 		get_tree().quit(0)
 		return
 	await _test_menu()
-	for map_id in ["desert_town", "industrial", "old_district"]:
+	for map_id in ["desert_town", "industrial", "old_district", "factory_street"]:
 		await _test_map(map_id)
 	for mode_id in ["control_point", "data_retrieval", "elimination"]:
 		await _test_match(mode_id)

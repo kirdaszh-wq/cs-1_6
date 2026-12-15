@@ -1,11 +1,14 @@
 class_name PlayerController
 extends AgentBase
-## First-person player: WASD movement, sprint, crouch, jump, smooth mouse look,
-## view-model with bob and recoil, "tag" fire, interactions on E.
+## First-person player: WASD movement, sprint, crouch, jump, smooth mouse
+## look, weapon switching (1-6 / mouse wheel), auto and semi trigger,
+## aim-down-sights on the right mouse button, view-model with bob, sway and
+## per-weapon recoil, interactions on E.
 
 signal health_changed(health: int)
 signal hitmarker
 signal interact_hint_changed(text: String)
+signal weapon_changed(weapon_name: String, fire_mode: String)
 
 const WALK_SPEED := 4.3
 const RUN_SPEED := 7.2
@@ -15,6 +18,9 @@ const AIR_ACCEL := 3.0
 const JUMP_VELOCITY := 5.2
 const STAND_HEIGHT := 1.8
 const CROUCH_HEIGHT := 1.15
+const BASE_FOV := 78.0
+const VIEW_HIP := Vector3(0.26, -0.24, -0.42)
+const VIEW_ADS := Vector3(0.0, -0.17, -0.3)
 
 var camera: Camera3D
 var camera_pivot: Node3D
@@ -27,6 +33,10 @@ var _bob_time := 0.0
 var _recoil := 0.0
 var _shape: CollisionShape3D
 var was_on_floor_last := true
+var _aiming := false
+var _ads_k := 0.0
+var _gun_holder: Node3D
+var _sway := Vector2.ZERO
 
 
 func _ready() -> void:
@@ -35,7 +45,7 @@ func _ready() -> void:
 	agent_name = L10n.t("you")
 	_build_body()
 	_build_camera()
-	_build_viewmodel()
+	set_weapon(weapon_index)
 	Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 
 
@@ -47,7 +57,7 @@ func _build_body() -> void:
 	_shape.shape = capsule
 	_shape.position = Vector3(0, STAND_HEIGHT * 0.5, 0)
 	add_child(_shape)
-	model = HumanoidModel.new(team_id)
+	model = HumanoidModelGlb.new(team_id)
 	model.visible = false
 	add_child(model)
 
@@ -57,7 +67,7 @@ func _build_camera() -> void:
 	camera_pivot.position = Vector3(0, 1.62, 0)
 	add_child(camera_pivot)
 	camera = Camera3D.new()
-	camera.fov = 78.0
+	camera.fov = BASE_FOV
 	camera.near = 0.08
 	camera.far = float(Settings.video.get("draw_distance", 250.0))
 	camera_pivot.add_child(camera)
@@ -66,56 +76,38 @@ func _build_camera() -> void:
 
 func _build_viewmodel() -> void:
 	viewmodel = Node3D.new()
-	viewmodel.position = Vector3(0.26, -0.24, -0.42)
+	viewmodel.position = VIEW_HIP
 	camera.add_child(viewmodel)
-	var dark := MaterialsLib.get_mat("metal", 1.0, Color(0.16, 0.17, 0.19))
-	var accent := MaterialsLib.get_unshaded(Teams.color(team_id), 0.6)
+	if _gun_holder != null:
+		_gun_holder.free()
+	_gun_holder = WeaponDefs.build_model(weapon)
+	viewmodel.add_child(_gun_holder)
+	var scaled: Vector3 = _gun_holder.get_meta("scaled_size", Vector3(0.06, 0.1, 0.5))
+	_gun_holder.position = Vector3(0, 0, float(weapon.get("vm_zback", 0.2)) - scaled.z * 0.5)
+	_gun_holder.rotation = (weapon.get("vm_rot", Vector3.ZERO) as Vector3) * PI / 180.0
 
-	var body := MeshInstance3D.new()
-	var body_mesh := BoxMesh.new()
-	body_mesh.size = Vector3(0.07, 0.11, 0.62)
-	body.mesh = body_mesh
-	body.material_override = dark
-	viewmodel.add_child(body)
 
-	var barrel := MeshInstance3D.new()
-	var barrel_mesh := CylinderMesh.new()
-	barrel_mesh.top_radius = 0.018
-	barrel_mesh.bottom_radius = 0.018
-	barrel_mesh.height = 0.5
-	barrel.mesh = barrel_mesh
-	barrel.material_override = dark
-	barrel.rotation = Vector3(deg_to_rad(90), 0, 0)
-	barrel.position = Vector3(0, 0.02, -0.5)
-	viewmodel.add_child(barrel)
+func get_weapon_id() -> String:
+	return str(weapon.get("id", "rifle"))
 
-	var mag := MeshInstance3D.new()
-	var mag_mesh := BoxMesh.new()
-	mag_mesh.size = Vector3(0.06, 0.16, 0.09)
-	mag.mesh = mag_mesh
-	mag.material_override = dark
-	mag.position = Vector3(0, -0.12, -0.06)
-	mag.rotation = Vector3(0.25, 0, 0)
-	viewmodel.add_child(mag)
 
-	var sight := MeshInstance3D.new()
-	var sight_mesh := BoxMesh.new()
-	sight_mesh.size = Vector3(0.025, 0.05, 0.12)
-	sight.mesh = sight_mesh
-	sight.material_override = accent
-	sight.position = Vector3(0, 0.085, -0.1)
-	viewmodel.add_child(sight)
+func get_fire_mode() -> String:
+	return WeaponDefs.fire_mode(weapon)
 
-	for arm_x in [-0.06, 0.09]:
-		var arm := MeshInstance3D.new()
-		var arm_mesh := CapsuleMesh.new()
-		arm_mesh.radius = 0.045
-		arm_mesh.height = 0.4
-		arm.mesh = arm_mesh
-		arm.material_override = MaterialsLib.get_mat("plaster", 1.0, Color(0.75, 0.6, 0.48))
-		arm.position = Vector3(arm_x, -0.1, 0.22)
-		arm.rotation = Vector3(deg_to_rad(70), 0, 0)
-		viewmodel.add_child(arm)
+
+func cycle_weapon(dir: int) -> void:
+	set_weapon(weapon_index + dir)
+
+
+func set_weapon(index: int) -> void:
+	super.set_weapon(index)
+	if _build_viewmodel_ready():
+		_build_viewmodel()
+	weapon_changed.emit(str(weapon.get("name", "")), get_fire_mode())
+
+
+func _build_viewmodel_ready() -> bool:
+	return camera != null and is_inside_tree()
 
 
 # ------------------------------------------------------------------ process
@@ -130,8 +122,10 @@ func _physics_process(delta: float) -> void:
 		move_and_slide()
 		return
 
+	_aiming = Input.is_action_pressed("aim") and not _crouching
 	_update_crouch(delta)
 	_update_move(delta)
+	_update_auto_fire()
 	_update_interact(delta)
 	_update_viewmodel(delta)
 	var hspeed := Vector2(velocity.x, velocity.z).length()
@@ -154,8 +148,11 @@ func _update_move(delta: float) -> void:
 	wish.y = 0.0
 	wish = wish.normalized() if wish.length() > 0.01 else Vector3.ZERO
 
-	var sprinting := Input.is_action_pressed("sprint") and input_vec.y < -0.1 and not _crouching
+	var sprinting := Input.is_action_pressed("sprint") and input_vec.y < -0.1 and not _crouching and not _aiming
 	var target_speed := RUN_SPEED if sprinting else (CROUCH_SPEED if _crouching else WALK_SPEED)
+	target_speed *= float(weapon.get("move_mult", 1.0))
+	if _aiming:
+		target_speed *= 0.6
 	if carrying:
 		target_speed *= 0.78
 	var accel := ACCEL if on_floor else AIR_ACCEL
@@ -178,12 +175,34 @@ func _update_move(delta: float) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and alive and not frozen:
 		var motion := event as InputEventMouseMotion
-		var sens := 0.0022 * float(Settings.controls.get("mouse_sensitivity", 1.6))
+		var ads_soft := 1.0 - _ads_k * 0.35
+		var sens := 0.0022 * float(Settings.controls.get("mouse_sensitivity", 1.6)) * ads_soft
 		rotate_y(-motion.relative.x * sens)
 		var pitch_dir := 1.0 if bool(Settings.controls.get("mouse_inverted", false)) else -1.0
 		_pitch = clampf(_pitch + motion.relative.y * sens * pitch_dir, deg_to_rad(-89), deg_to_rad(89))
 		camera_pivot.rotation.x = _pitch
+		_sway = Vector2(clampf(_sway.x - motion.relative.x * 0.00004, -0.02, 0.02),
+			clampf(_sway.y - motion.relative.y * 0.00004, -0.02, 0.02))
 	elif event.is_action_pressed("fire") and alive and not frozen:
+		if not bool(weapon.get("auto", false)):
+			_try_fire()
+		elif can_fire():
+			_try_fire()
+	elif event.is_action_pressed("weapon_next") and alive:
+		cycle_weapon(1)
+	elif event.is_action_pressed("weapon_prev") and alive:
+		cycle_weapon(-1)
+	else:
+		for slot in WeaponDefs.count():
+			if event.is_action_pressed("weapon_%d" % (slot + 1)):
+				set_weapon(slot)
+				break
+
+
+func _update_auto_fire() -> void:
+	if not bool(weapon.get("auto", false)):
+		return
+	if Input.is_action_pressed("fire") and can_fire():
 		_try_fire()
 
 
@@ -205,31 +224,61 @@ func _update_crouch(delta: float) -> void:
 	tween.tween_property(camera_pivot, "position:y", target_cam, 0.12)
 
 
+func _current_spread() -> float:
+	var base := float(weapon.get("spread", 0.02))
+	var ads := float(weapon.get("ads_spread", base))
+	var spread := lerpf(base, ads, _ads_k)
+	var hspeed := Vector2(velocity.x, velocity.z).length()
+	spread *= 1.0 + minf(hspeed * 0.06, 0.8)
+	if not is_on_floor():
+		spread *= 1.8
+	return spread
+
+
 func _try_fire() -> void:
 	if not can_fire():
 		return
 	var from := camera.global_position
 	var dir := -camera.global_transform.basis.z
+	var spread := _current_spread()
 	_update_flash(from + dir * 0.6, dir)
-	var hit_enemy := fire_tag(from, dir)
+	var hit_enemy := fire_tag(from, dir, spread)
 	if hit_enemy:
 		hitmarker.emit()
-	_recoil = 1.0
+	_recoil = clampf(_recoil + float(weapon.get("recoil", 1.0)) * 0.5, 0.0, 2.0)
+	var kick := float(weapon.get("recoil", 1.0)) * 0.008
 	var tween := create_tween()
-	tween.tween_property(camera_pivot, "rotation:x", _pitch + 0.012, 0.04)
+	tween.tween_property(camera_pivot, "rotation:x", _pitch + kick, 0.04)
 	tween.tween_property(camera_pivot, "rotation:x", _pitch, 0.12)
 
 
 func _update_viewmodel(delta: float) -> void:
+	_ads_k = move_toward(_ads_k, 1.0 if _aiming else 0.0, delta * 7.0)
+	var target_fov := BASE_FOV / float(weapon.get("zoom", 1.2)) if _aiming else BASE_FOV
+	camera.fov = lerpf(camera.fov, target_fov, 1.0 - exp(-12.0 * delta))
+
 	var hspeed := Vector2(velocity.x, velocity.z).length()
 	_bob_time += delta * (1.0 + hspeed * 1.4)
+	var bob_scale := 0.006 * minf(hspeed, 7.0) * (1.0 - _ads_k * 0.8)
 	var bob := Vector3(
-		sin(_bob_time * 1.7) * 0.006 * minf(hspeed, 7.0),
-		absf(cos(_bob_time * 1.7)) * 0.008 * minf(hspeed, 7.0) - 0.004,
+		sin(_bob_time * 1.7) * bob_scale,
+		absf(cos(_bob_time * 1.7)) * bob_scale * 1.3 - 0.004 * (1.0 - _ads_k),
 		0.0)
 	_recoil = maxf(_recoil - delta * 6.0, 0.0)
-	viewmodel.position = Vector3(0.26, -0.24, -0.42) + bob + Vector3(0, 0, _recoil * 0.07)
-	viewmodel.rotation.x = _recoil * 0.12
+	_sway = _sway.lerp(Vector2.ZERO, 1.0 - exp(-6.0 * delta))
+
+	var hip := VIEW_HIP
+	var ads := VIEW_ADS
+	if weapon.get("id") == "pistol" or weapon.get("id") == "knife":
+		ads.y = -0.14
+		ads.z = -0.26
+	var base := hip.lerp(ads, _ads_k)
+	viewmodel.position = viewmodel.position.lerp(base + bob + Vector3(0, 0, _recoil * 0.05), 1.0 - exp(-16.0 * delta))
+	viewmodel.rotation.x = _recoil * 0.1 + _sway.y
+	viewmodel.rotation.y = _sway.x
+	viewmodel.rotation.z = _sway.x * 0.6
+	if model:
+		model.set_aim_pitch(_pitch)
 
 
 func _update_interact(_delta: float) -> void:
